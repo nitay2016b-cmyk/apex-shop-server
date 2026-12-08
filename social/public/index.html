@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>קשר – הרשת החברתית</title>
+<style>
+  :root { --bg:#f0f2f5; --card:#fff; --ink:#1c1e21; --mute:#65676b; --brand:#6c5ce7; --line:#e4e6eb; --red:#e0245e; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",Arial,sans-serif; background:var(--bg); color:var(--ink); }
+  button { font:inherit; cursor:pointer; }
+  header { position:sticky; top:0; z-index:5; background:var(--card); border-bottom:1px solid var(--line); }
+  .bar { max-width:680px; margin:auto; display:flex; align-items:center; gap:8px; padding:10px 14px; }
+  .logo { font-weight:800; font-size:22px; color:var(--brand); margin-inline-end:auto; cursor:pointer; }
+  nav button { background:none; border:0; padding:8px 12px; border-radius:8px; color:var(--mute); font-weight:600; }
+  nav button.on, nav button:hover { background:var(--bg); color:var(--brand); }
+  main { max-width:680px; margin:16px auto; padding:0 12px; }
+  .card { background:var(--card); border-radius:12px; padding:14px; margin-bottom:12px; box-shadow:0 1px 2px #0001; }
+  textarea, input { width:100%; font:inherit; padding:10px; border:1px solid var(--line); border-radius:10px; background:var(--bg); }
+  textarea { resize:vertical; min-height:70px; }
+  .btn { background:var(--brand); color:#fff; border:0; padding:8px 16px; border-radius:10px; font-weight:600; }
+  .btn.ghost { background:var(--bg); color:var(--ink); }
+  .btn.sm { padding:5px 12px; font-size:14px; }
+  .row { display:flex; align-items:center; gap:10px; }
+  .grow { flex:1; }
+  .avatar { width:40px; height:40px; border-radius:50%; background:var(--brand); color:#fff; display:grid; place-items:center; font-weight:700; flex:none; }
+  .avatar.lg { width:72px; height:72px; font-size:28px; }
+  .who { font-weight:700; cursor:pointer; } .who:hover { text-decoration:underline; }
+  .mute { color:var(--mute); font-size:13px; }
+  .text { white-space:pre-wrap; word-break:break-word; margin:10px 0; line-height:1.5; }
+  .actions { display:flex; gap:6px; border-top:1px solid var(--line); padding-top:8px; }
+  .actions button { background:none; border:0; color:var(--mute); padding:6px 10px; border-radius:8px; font-weight:600; }
+  .actions button:hover { background:var(--bg); } .actions .liked { color:var(--red); }
+  .comment { background:var(--bg); border-radius:12px; padding:8px 12px; margin-top:6px; font-size:14px; }
+  .auth { max-width:360px; margin:8vh auto; text-align:center; } .auth h1 { color:var(--brand); font-size:40px; margin:0 0 4px; }
+  .auth input { margin:6px 0; } .err { color:var(--red); min-height:20px; font-size:14px; }
+  .tabs { display:flex; gap:6px; margin-bottom:12px; }
+  .empty { text-align:center; color:var(--mute); padding:30px; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+const $app = document.getElementById('app');
+let token = localStorage.getItem('token'), me = null, view = { name: 'feed', scope: 'following' };
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ago = t => { const s=(Date.now()-t)/1000; if(s<60)return'עכשיו'; if(s<3600)return`לפני ${Math.floor(s/60)} דק׳`; if(s<86400)return`לפני ${Math.floor(s/3600)} שע׳`; return new Date(t).toLocaleDateString('he-IL'); };
+const av = (n, lg) => `<div class="avatar ${lg?'lg':''}">${esc([...n][0]||'?').toUpperCase()}</div>`;
+
+async function api(method, url, body) {
+  const r = await fetch(url, { method, headers: { 'Content-Type':'application/json', ...(token?{Authorization:'Bearer '+token}:{}) }, body: body?JSON.stringify(body):undefined });
+  const j = await r.json();
+  if (!r.ok) { if (r.status===401 && token) { logoutLocal(); } throw new Error(j.error||'שגיאה'); }
+  return j;
+}
+function logoutLocal(){ token=null; me=null; localStorage.removeItem('token'); render(); }
+
+function authView(mode='login', err='') {
+  $app.innerHTML = `<div class="card auth">
+    <h1>קשר</h1><p class="mute">הרשת החברתית שלך</p>
+    ${mode==='register'?'<input id="name" placeholder="שם מלא">':''}
+    <input id="u" placeholder="שם משתמש (אנגלית)" autocomplete="username">
+    <input id="p" type="password" placeholder="סיסמה" autocomplete="${mode==='login'?'current-password':'new-password'}">
+    <div class="err">${esc(err)}</div>
+    <button class="btn" style="width:100%" id="go">${mode==='login'?'התחברות':'הרשמה'}</button>
+    <p class="mute">${mode==='login'?'אין לך חשבון?':'כבר רשום?'} <a href="#" id="sw">${mode==='login'?'הרשמה':'התחברות'}</a></p></div>`;
+  const submit = async () => {
+    try {
+      const body = { username: u.value, password: p.value, ...(mode==='register'?{name:document.getElementById('name').value}:{}) };
+      const r = await api('POST', '/api/'+mode, body);
+      token = r.token; me = r.user; localStorage.setItem('token', token); render();
+    } catch(e) { authView(mode, e.message); }
+  };
+  go.onclick = submit; p.onkeydown = e => e.key==='Enter' && submit();
+  sw.onclick = e => { e.preventDefault(); authView(mode==='login'?'register':'login'); };
+}
+
+function postHTML(p) {
+  return `<div class="card" data-id="${p.id}">
+    <div class="row">${av(p.author.name)}<div class="grow"><div class="who" data-user="${p.author.username}">${esc(p.author.name)}</div>
+    <div class="mute">@${esc(p.author.username)} · ${ago(p.createdAt)}</div></div>
+    ${p.author.username===me.username?'<button class="btn ghost sm" data-del>מחיקה</button>':''}</div>
+    <div class="text">${esc(p.text)}</div>
+    <div class="actions"><button data-like class="${p.liked?'liked':''}">${p.liked?'❤️':'🤍'} ${p.likes}</button><button data-toggle>💬 ${p.comments.length}</button></div>
+    <div class="comments" hidden>${p.comments.map(c=>`<div class="comment"><b>${esc(c.author.name)}</b> ${esc(c.text)}</div>`).join('')}
+      <div class="row" style="margin-top:8px"><input placeholder="כתוב תגובה..." data-ctext><button class="btn sm" data-comment>שלח</button></div></div></div>`;
+}
+
+function bindPosts(root, reload) {
+  root.querySelectorAll('.card[data-id]').forEach(card => {
+    const pid = card.dataset.id;
+    const act = (sel, fn) => { const el = card.querySelector(sel); if (el) el.onclick = fn; };
+    act('[data-like]', async () => { await api('POST', `/api/posts/${pid}/like`); reload(); });
+    act('[data-del]', async () => { if (confirm('למחוק את הפוסט?')) { await api('DELETE', `/api/posts/${pid}`); reload(); } });
+    act('[data-toggle]', () => { const c = card.querySelector('.comments'); c.hidden = !c.hidden; });
+    const send = async () => { const t = card.querySelector('[data-ctext]'); if (t.value.trim()) { await api('POST', `/api/posts/${pid}/comments`, { text: t.value }); open.add(pid); reload(); } };
+    act('[data-comment]', send);
+    card.querySelector('[data-ctext]').onkeydown = e => e.key==='Enter' && send();
+    if (open.has(pid)) { card.querySelector('.comments').hidden = false; }
+    card.querySelectorAll('[data-user]').forEach(el => el.onclick = () => go_('profile', { username: el.dataset.user }));
+  });
+}
+const open = new Set();
+
+function shell(inner) {
+  $app.innerHTML = `<header><div class="bar"><div class="logo" id="lg">קשר</div><nav>
+    <button data-v="feed" class="${view.name==='feed'?'on':''}">בית</button>
+    <button data-v="people" class="${view.name==='people'?'on':''}">אנשים</button>
+    <button data-v="me" class="${view.name==='profile'&&view.username===me.username?'on':''}">הפרופיל שלי</button>
+    <button data-v="out">יציאה</button></nav></div></header><main>${inner}</main>`;
+  lg.onclick = () => go_('feed');
+  $app.querySelectorAll('nav [data-v]').forEach(b => b.onclick = () => {
+    const v = b.dataset.v;
+    if (v==='out') { api('POST','/api/logout').catch(()=>{}); logoutLocal(); }
+    else if (v==='me') go_('profile', { username: me.username });
+    else go_(v);
+  });
+}
+function go_(name, extra={}) { view = { name, scope: 'following', ...extra }; render(); }
+
+async function feedView() {
+  const posts = await api('GET', '/api/feed?scope=' + view.scope);
+  shell(`<div class="card"><textarea id="t" maxlength="500" placeholder="מה חדש, ${esc(me.name)}?"></textarea>
+    <div class="row" style="margin-top:8px"><span class="grow"></span><button class="btn" id="pub">פרסום</button></div></div>
+    <div class="tabs"><button class="btn sm ${view.scope==='following'?'':'ghost'}" data-s="following">העוקבים שלי</button>
+    <button class="btn sm ${view.scope==='all'?'':'ghost'}" data-s="all">כולם</button></div>
+    ${posts.map(postHTML).join('') || '<div class="empty">אין פוסטים עדיין. פרסם משהו או עקוב אחרי אנשים!</div>'}`);
+  pub.onclick = async () => { if (t.value.trim()) { await api('POST','/api/posts',{text:t.value}); render(); } };
+  $app.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { view.scope = b.dataset.s; render(); });
+  bindPosts($app, render);
+}
+
+async function peopleView(q='') {
+  const users = await api('GET', '/api/users?q=' + encodeURIComponent(q));
+  shell(`<div class="card"><input id="q" placeholder="חיפוש אנשים..." value="${esc(q)}"></div>
+    ${users.map(u => `<div class="card row" data-u="${u.username}">${av(u.name)}<div class="grow"><div class="who" data-user="${u.username}">${esc(u.name)}</div>
+    <div class="mute">@${esc(u.username)} · ${u.followers} עוקבים</div></div>
+    <button class="btn sm ${u.isFollowing?'ghost':''}" data-f>${u.isFollowing?'עוקב ✓':'מעקב'}</button></div>`).join('') || '<div class="empty">לא נמצאו משתמשים</div>'}`);
+  q_.onkeydown = e => { if (e.key==='Enter') peopleView(q_.value); };
+  $app.querySelectorAll('[data-u]').forEach(c => {
+    c.querySelector('[data-f]').onclick = async () => { await api('POST', `/api/users/${c.dataset.u}/follow`); peopleView(q_.value); };
+    c.querySelector('[data-user]').onclick = () => go_('profile', { username: c.dataset.u });
+  });
+}
+const q_ = { get value(){ return document.getElementById('q')?.value||''; }, set onkeydown(f){ document.getElementById('q').onkeydown=f; } };
+
+async function profileView() {
+  const { user: u, posts } = await api('GET', '/api/users/' + view.username);
+  const mine = u.id === me.id;
+  shell(`<div class="card"><div class="row">${av(u.name,true)}<div class="grow"><div style="font-size:20px;font-weight:800">${esc(u.name)}</div>
+    <div class="mute">@${esc(u.username)}</div><div class="mute"><b>${u.followers}</b> עוקבים · <b>${u.following}</b> עוקב</div></div>
+    ${mine?'<button class="btn ghost sm" id="edit">עריכה</button>':`<button class="btn sm ${u.isFollowing?'ghost':''}" id="fl">${u.isFollowing?'עוקב ✓':'מעקב'}</button>`}</div>
+    <div class="text">${esc(u.bio) || (mine?'<span class="mute">הוסף ביו...</span>':'')}</div></div>
+    ${posts.map(postHTML).join('') || '<div class="empty">אין פוסטים</div>'}`);
+  if (mine) edit.onclick = async () => {
+    const name = prompt('שם:', me.name); if (name===null) return;
+    const bio = prompt('ביו:', u.bio); if (bio===null) return;
+    me = await api('PUT', '/api/me', { name, bio }); render();
+  };
+  else fl.onclick = async () => { await api('POST', `/api/users/${u.username}/follow`); render(); };
+  bindPosts($app, render);
+}
+
+async function render() {
+  try {
+    if (!token) return authView();
+    if (!me) me = await api('GET', '/api/me');
+    if (view.name==='feed') await feedView();
+    else if (view.name==='people') await peopleView();
+    else await profileView();
+  } catch (e) { if (token) { shell(`<div class="empty">${esc(e.message)}</div>`); } else authView(); }
+}
+render();
+</script>
+</body>
+</html>
